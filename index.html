@@ -107,8 +107,8 @@ header h1{flex:1;font-size:clamp(13px,2.4vw,18px);font-weight:900;letter-spacing
 #status.error{color:var(--red);}
 
 /* ── MAIN ────────────────────────────── */
-main{flex:1;display:flex;align-items:center;justify-content:center;
-  padding:6px;overflow:auto;-webkit-overflow-scrolling:touch;}
+main{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;
+  padding:0;overflow:hidden;position:relative;}
 #grid{display:block;position:relative;}
 
 /* ── CELLS ───────────────────────────── */
@@ -253,12 +253,13 @@ main{flex:1;display:flex;align-items:center;justify-content:center;
 
 /* ── ANIMAL BACKGROUND ─────────────────────────────── */
 #animal-bg{
-  position:fixed;inset:0;z-index:0;
-  display:flex;align-items:center;justify-content:center;
-  pointer-events:none;user-select:none;
-  font-size:min(50vw,50vh);   /* ~50 % plochy */
-  opacity:0.11;
-  transition:opacity .4s;
+  position:fixed;
+  z-index:0;
+  pointer-events:none;
+  user-select:none;
+  line-height:1;
+  opacity:1;
+  transition:opacity .3s, font-size .3s;
 }
 body > *:not(#animal-bg){position:relative;z-index:1;}
 
@@ -785,13 +786,20 @@ function clearActiveCell(key){
 }
 
 // ═══════════════════════════════════════════════════
-//  RENDERING
+//  LAYOUT ENGINE — optimální rozmístění grid + zvíře
+// ═══════════════════════════════════════════════════
+// Náhodná strana křížovky — určí se při newGame, nemění se při render()
+let _gridSide = 'L'; // 'L' = křížovka vlevo, 'R' = vpravo
+let _gridRect  = null;
+
+// ═══════════════════════════════════════════════════
+//  RENDERING — křížovka maximální, max 13 řádků vizuálně
 // ═══════════════════════════════════════════════════
 function render(){
   const container=document.getElementById('grid');
   container.innerHTML='';
   container.style.display='block';
-  container.style.position='relative';
+  container.style.position='absolute';
   if(!puzzle) return;
 
   const{node,opH,opV,blank,cross}=puzzle;
@@ -804,32 +812,46 @@ function render(){
   const minR=Math.min(...rArr),maxR=Math.max(...rArr);
   const cols=maxC-minC+1, rows=maxR-minR+1;
 
-  const bankH=document.getElementById('bank-wrap').offsetHeight||110;
-  const hdrH=document.querySelector('header').offsetHeight
-            +document.getElementById('settings').offsetHeight
-            +document.getElementById('status').offsetHeight
-            +(document.getElementById('eq-hint').offsetHeight||0)
-            +bankH+8;
-  const aw=window.innerWidth-26, ah=window.innerHeight-hdrH-26;
-  // OP=CELL: operátor má stejně velkou buňku jako číslo; STEP=2*CELL
-  // Koeficient 0.82 zajistí, že grid se vejde do dostupného místa
-  const CELL=Math.max(20,Math.min(54,Math.floor(
-    Math.min(aw/(2*cols-1||1), ah/(2*rows-1||1))*0.82
+  // ── Dostupná plocha: čteme main přímo po DOM layoutu ──
+  const mainEl = document.querySelector('main');
+  mainEl.style.position = 'relative';
+  mainEl.style.overflow = 'hidden';
+  mainEl.style.flex     = '1';     // vyplní zbytek mezi headerem a bankou
+  mainEl.style.minHeight = '0';   // nutné pro flex shrink
+
+  // Bezpečný okraj — větší aby spodek nikdy nebyl oříznut
+  const SAFE = 18;
+  const aw = mainEl.clientWidth  - 2*SAFE;
+  const ah = mainEl.clientHeight - 2*SAFE;
+
+  // ── CELL: celá plocha, max 13 vizuálních řádků ─────
+  const gcols = 2*cols - 1;
+  const grows  = Math.min(2*rows - 1, 2*13 - 1); // limit 13 číselných řádků
+  const CELL = Math.max(18, Math.min(72, Math.floor(
+    Math.min(aw / gcols, ah / grows) * 0.95
   )));
-  const OP=CELL;
-  const STEP=CELL+OP; // = 2*CELL
+  const OP = CELL, STEP = CELL + OP;
+  const gridW = (maxC-minC)*STEP + CELL;
+  const gridH = (maxR-minR)*STEP + CELL;
 
-  container.style.width=((maxC-minC)*STEP+CELL)+'px';
-  container.style.height=((maxR-minR)*STEP+CELL)+'px';
+  // ── Vystřed grid v main ─────────────────────────────
+  const gx = SAFE + Math.max(0, Math.floor((aw - gridW) / 2));
+  const gy = SAFE + Math.max(0, Math.floor((ah - gridH) / 2));
 
-  const digs=String(cfg.max).length;
-  const fs=Math.max(10,Math.floor(CELL*(digs<=2?.42:digs<=4?.34:digs<=6?.26:.20)));
-  const opFs=fs+'px';
-  const br=Math.max(4,Math.floor(CELL*.13))+'px';
-  // Aktualizuj border-radius op buněk přes CSS proměnnou
-  document.getElementById('grid').style.setProperty('--op-rx',br);
+  container.style.left   = gx + 'px';
+  container.style.top    = gy + 'px';
+  container.style.width  = gridW + 'px';
+  container.style.height = gridH + 'px';
 
-  // Číselné buňky
+  // Ulož rect pro positionAnimal
+  _gridRect = {gx, gy, gridW, gridH, aw, ah};
+
+  const digs = String(cfg.max).length;
+  const fs   = Math.max(10, Math.floor(CELL*(digs<=2?.42:digs<=4?.34:digs<=6?.26:.20)));
+  const opFs = fs + 'px';
+  const br   = Math.max(4, Math.floor(CELL*.13)) + 'px';
+  container.style.setProperty('--op-rx', br);
+
   for(const[key,val]of Object.entries(node)){
     const[c,r]=key.split(',').map(Number);
     const x=(c-minC)*STEP, y=(r-minR)*STEP;
@@ -849,25 +871,81 @@ function render(){
     container.appendChild(d);
   }
 
-  // Operátory
   const addOp=(sym,x,y)=>{
     const d=document.createElement('div');
     d.className='op'; d.textContent=sym;
-    // Vždy CELL×CELL — stejná buňka jako číslo
     d.style.cssText=`position:absolute;left:${x}px;top:${y}px;width:${CELL}px;height:${CELL}px;font-size:${opFs}`;
     container.appendChild(d);
   };
   for(const[key,sym]of Object.entries(opH)){
     const[c,r]=key.split(',').map(Number);
-    // Op leží hned napravo od číselné buňky (x + CELL), stejná výška
     addOp(sym,(c-minC)*STEP+CELL,(r-minR)*STEP);
   }
   for(const[key,sym]of Object.entries(opV)){
     const[c,r]=key.split(',').map(Number);
-    // Op leží hned pod číselnou buňkou (y + CELL), stejná šířka
     addOp(sym,(c-minC)*STEP,(r-minR)*STEP+CELL);
   }
+  requestAnimationFrame(positionAnimal);
 }
+
+// ═══════════════════════════════════════════════════
+//  ZVÍŘE — umísti do největší volné zóny kolem gridu,
+//  otočené očima KE křížovce
+// ═══════════════════════════════════════════════════
+function positionAnimal(){
+  const el=document.getElementById('animal-bg');
+  const mainEl=document.querySelector('main');
+  if(!el||!mainEl||!puzzle||!_gridRect){if(el)el.style.display='none';return;}
+  if(el.parentElement!==mainEl) mainEl.appendChild(el);
+
+  const{gx,gy,gridW:gw,gridH:gh,aw,ah}=_gridRect;
+  const GAP=10;
+
+  // 4 volné pruhy kolem gridu
+  const zones=[
+    {id:'L', x:0,         y:0, w:gx-GAP,          h:ah},
+    {id:'R', x:gx+gw+GAP, y:0, w:aw-(gx+gw+GAP),  h:ah},
+    {id:'T', x:0,         y:0, w:aw,               h:gy-GAP},
+    {id:'B', x:0,         y:gy+gh+GAP, w:aw,       h:ah-(gy+gh+GAP)},
+  ].filter(z=>z.w>40&&z.h>40);
+
+  if(!zones.length){el.style.display='none';return;}
+
+  // Největší plocha
+  const best=zones.reduce((a,b)=>a.w*a.h>=b.w*b.h?a:b);
+
+  const maxSz=Math.floor(Math.min(best.w,best.h)*0.88);
+  if(maxSz<36){el.style.display='none';return;}
+
+  const pad=Math.round(maxSz*0.10);
+  const outer=maxSz+2*pad;
+
+  const ax=best.x+Math.round((best.w-outer)/2);
+  const ay=best.y+Math.round((best.h-outer)/2);
+
+  // Orientace emoji směrem ke křížovce:
+  // Většina zvířecích emoji hledí doprava (→).
+  // L = zvíře vlevo od gridu → hledí vpravo (→) → žádná transformace
+  // R = zvíře vpravo       → hledí vlevo (←) → scaleX(-1)
+  // T = zvíře nahoře       → hledí dolů  (↓) → rotate(90deg)
+  // B = zvíře dole         → hledí nahoru (↑) → rotate(-90deg)
+  const transforms={L:'scaleX(-1)',R:'scaleX(1)',T:'rotate(-90deg)',B:'rotate(90deg)'};
+  const tf=transforms[best.id]||'scaleX(1)';
+
+  el.style.display='';
+  el.style.position='absolute';
+  el.style.left=ax+'px';
+  el.style.top=ay+'px';
+  el.style.width=outer+'px';
+  el.style.height=outer+'px';
+  el.style.fontSize=maxSz+'px';
+  el.style.padding=pad+'px';
+  el.style.right=''; el.style.bottom='';
+  el.style.transform=tf;
+  el.style.transformOrigin='center center';
+}
+
+
 
 // ═══════════════════════════════════════════════════
 //  EQUATION HINT (zobrazí rovnici pro aktivní buňku)
@@ -1228,27 +1306,31 @@ function manualOverlayClick(e){
 // ═══════════════════════════════════════════════════
 //  ZVÍŘE NA POZADÍ — 50 zvířátek
 // ═══════════════════════════════════════════════════
+// Pouze emoji přirozeně hledící DOPRAVA (→)
+// → transform dle zóny zajistí pohled ke křížovce
 const ANIMALS = [
-  '🐶','🐱','🐭','🐹','🐰','🦊','🐻','🐼','🐨','🐯',
-  '🦁','🐮','🐷','🐸','🐵','🦆','🦅','🦉','🦇','🐺',
-  '🐴','🦄','🐝','🦋','🐌','🐞','🐢','🐍','🦎','🐙',
-  '🦑','🦀','🐡','🐠','🐟','🐬','🦈','🐊','🐅','🦓',
-  '🐘','🦛','🦒','🦘','🐪','🦙','🐇','🦝','🦔','🦭'
+  '🐶','🐱','🐭','🐹','🐰','🦊','🐺','🐴','🦄','🦆',
+  '🦅','🦃','🦢','🦩','🦚','🦜','🐓','🐝','🐌','🐢',
+  '🦎','🐊','🐅','🦓','🐘','🦛','🦒','🦘','🐪','🦙',
+  '🐇','🦝','🦔','🦭','🦑','🐡','🐠','🐟','🐬','🦈',
+  '🐍','🦋','🐿','🦌','🐂','🐃','🐄','🐎','🐏','🐑'
 ];
 
 let currentAnimal = '';
+
+
 
 function pickAnimal(){
   const pool = ANIMALS.filter(a => a !== currentAnimal);
   currentAnimal = pool[Math.floor(Math.random()*pool.length)];
   const el = document.getElementById('animal-bg');
-  if(el){
-    el.style.opacity = '0';
-    setTimeout(()=>{
-      el.textContent = currentAnimal;
-      el.style.opacity = '0.11';
-    }, 300);
-  }
+  if(!el) return;
+  el.style.opacity = '0';
+  setTimeout(()=>{
+    el.textContent = currentAnimal;
+    el.style.opacity = '1';
+    positionAnimal();
+  }, 350);
 }
 
 // ═══════════════════════════════════════════════════
@@ -1286,6 +1368,7 @@ function newGame(){
   setStatus('');
   // Zavři manuální overlay pokud byl otevřený
   pickAnimal();
+  _gridSide = Math.random()<0.5 ? 'L' : 'R'; // náhodná strana křížovky
   document.getElementById('manual-overlay').classList.remove('open');
   document.getElementById('eq-hint').innerHTML='';
   document.getElementById('bank').innerHTML='';
